@@ -219,6 +219,13 @@ fn made() -> Option<&'static Ready> {
 
 fn make_ready() -> Option<Ready> {
     let _zone = larp_tracy::zone!("ray tracing: set-up");
+    if std::env::var("LARP_RT")
+        .ok()
+        .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false"))
+    {
+        tracing::info!("host ray tracing: disabled by LARP_RT");
+        return None;
+    }
     let host = host()?;
     let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
     // SAFETY: a plain query into a struct of its size.
