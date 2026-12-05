@@ -12355,7 +12355,15 @@ impl Host {
             })
             .collect();
         let own = (desc.Width as u32, desc.Height);
-        let (width, height) = over.iter().fold(own, |(w, h), plane| (w.max(plane.2), h.max(plane.3)));
+        // With Streamline, keep the swap chain at the DLSS / picture output
+        // size (`own`) rather than inflating it to a larger Series-S UI plane
+        // (e.g. 4K UI over 1440p scene), so DLSS-G runs at the DLSS output
+        // resolution and `planes` blends UI cleanly into it.
+        let (width, height) = if crate::slfg::ready() {
+            own
+        } else {
+            over.iter().fold(own, |(w, h), plane| (w.max(plane.2), h.max(plane.3)))
+        };
         // The first plane is copied where it has the picture's size and no
         // exposure adjustment is active; otherwise it is drawn through `planes`.
         let whole = own == (width, height)
