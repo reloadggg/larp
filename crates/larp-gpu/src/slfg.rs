@@ -782,8 +782,12 @@ pub(crate) fn after_present() {
     if code != 0 {
         return;
     }
-    FG_PER.store(state.num_frames_actually_presented.max(1), Relaxed);
-    SHOWN.fetch_add(u64::from(state.num_frames_actually_presented), Relaxed);
+    let shown = state.num_frames_actually_presented.max(1);
+    FG_PER.store(shown, Relaxed);
+    SHOWN.fetch_add(u64::from(shown), Relaxed);
+    if shown > 1 {
+        crate::overlay::perf::presented_extra(u64::from(shown - 1));
+    }
     let before = FG_STATUS.swap(state.status, Relaxed);
     if state.status != before {
         tracing::warn!(
