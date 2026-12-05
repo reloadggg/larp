@@ -1977,34 +1977,58 @@ pub(crate) fn for_streamline() -> Option<ForStreamline> {
 }
 
 impl ForStreamline {
-    /// Streamline's common constants of the frame. As Darner gives them
-    /// (which shows generated frames under Proton): the jitter in render
-    /// pixels as the title's upscaler takes it, and the motion vector scale
-    /// to normalised screen space (FidelityFX's scale over the vectors'
-    /// size).
+    /// Streamline's common constants of the frame, matching Darner's
+    /// left-handed Streamline convention (`plan.rs::Camera::constants`):
+    /// left-handed `+z` projection, identity `clip_to_prev_clip` (since
+    /// `camera_motion_included = TRUE` and motion vectors carry full camera
+    /// motion), jitter in render pixels, and motion vector scale to
+    /// normalised screen space.
     pub(crate) fn constants(&self) -> crate::slfg::abi::Constants {
         use crate::slfg::abi;
-        let [right, up, forward, at] = self.view.axes();
         let scale = |v: f32| if v == 0.0 { 1.0 } else { v };
         let identity = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        let near = self.view.near;
+        let far = self.view.far;
+        let fov = self.view.fov;
+        let aspect = self.render[0].max(1) as f32 / self.render[1].max(1) as f32;
+        let (view_to_clip, clip_to_view) = if near > 0.0 && fov > 0.0 && fov < std::f32::consts::PI && aspect > 0.0 {
+            let y = 1.0 / (fov * 0.5).tan();
+            let x = y / aspect;
+            let infinite = !far.is_finite() || far > 1e30 || far <= near;
+            let (a, b) = match (infinite, self.depth_inverted) {
+                (false, false) => (far / (far - near), -near * far / (far - near)),
+                (false, true) => (near / (near - far), far * near / (far - near)),
+                (true, false) => (1.0, -near),
+                (true, true) => (0.0, near),
+            };
+            let p = [[x, 0.0, 0.0, 0.0], [0.0, y, 0.0, 0.0], [0.0, 0.0, a, 1.0], [0.0, 0.0, b, 0.0]];
+            let inv = if b != 0.0 {
+                [[1.0 / x, 0.0, 0.0, 0.0], [0.0, 1.0 / y, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0 / b], [0.0, 0.0, 1.0, -a / b]]
+            } else {
+                identity
+            };
+            (p, inv)
+        } else {
+            (identity, identity)
+        };
         abi::Constants {
             base: abi::BaseStructure::new(abi::CONSTANTS, 2),
-            camera_view_to_clip: single(&self.view.to_clip),
-            clip_to_camera_view: single(&self.view.from_clip),
+            camera_view_to_clip: view_to_clip,
+            clip_to_camera_view: clip_to_view,
             clip_to_lens_clip: identity,
-            clip_to_prev_clip: single(&self.view.clip_to_clip_of(&self.earlier)),
-            prev_clip_to_clip: single(&self.earlier.clip_to_clip_of(&self.view)),
+            clip_to_prev_clip: identity,
+            prev_clip_to_clip: identity,
             jitter_offset: self.jitter,
             mvec_scale: [0, 1].map(|i| scale(self.vectors_scale[i]) / self.vectors_size[i].max(1) as f32),
             camera_pinhole_offset: [0.0, 0.0],
-            camera_pos: at,
-            camera_up: up,
-            camera_right: right,
-            camera_fwd: forward,
-            camera_near: self.view.near,
-            camera_far: self.view.far,
-            camera_fov: self.view.fov,
-            camera_aspect_ratio: self.view.aspect,
+            camera_pos: [0.0, 0.0, 0.0],
+            camera_up: [0.0, 1.0, 0.0],
+            camera_right: [1.0, 0.0, 0.0],
+            camera_fwd: [0.0, 0.0, 1.0],
+            camera_near: near,
+            camera_far: far,
+            camera_fov: fov,
+            camera_aspect_ratio: aspect,
             motion_vectors_invalid_value: 0.0,
             depth_inverted: abi::boolean(self.depth_inverted),
             camera_motion_included: abi::TRUE,

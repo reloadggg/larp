@@ -200,6 +200,23 @@ pub(crate) fn before_target_draw(list: &HostList, target: This, pipeline: &HostP
     }
 }
 
+/// Copies a two-plane (Series S) scene texture that already has no interface
+/// into one of our `COPY_DEST` hudless ring textures during the present list,
+/// so Streamline receives `BUFFER_HUDLESS_COLOR` cleanly on Series S too.
+/// Caller must ensure `source` is currently in `COPY_SOURCE` on `list`.
+pub(crate) fn copy_plane(
+    list: &windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList,
+    source: &ID3D12Resource,
+) -> Option<ID3D12Resource> {
+    let id = HUD_NEXT_ID.fetch_add(1, Ordering::Relaxed) + 1;
+    let copy = hudless_texture(source, id)?;
+    // SAFETY: `source` is in COPY_SOURCE on `list`, `copy` is in COPY_DEST,
+    // same dimensions and compatible format family.
+    unsafe { list.CopyResource(&copy, source) };
+    HUD_COUNTS[HUD_COPIES].fetch_add(1, Ordering::Relaxed);
+    Some(copy)
+}
+
 /// One of the four textures the colour without the interface is copied to
 /// (the first of them, from `id` on, that no pending or submitted copy
 /// still names), made like `target` in the swap chain's format; `None` if

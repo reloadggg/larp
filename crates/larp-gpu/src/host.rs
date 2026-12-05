@@ -12481,9 +12481,13 @@ impl Host {
                 list.ResourceBarrier(&[transition(&back, *state, next)]);
                 *state = next;
             };
+            let mut plane_hudless = None;
             if whole {
                 to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
                 list.CopyResource(&back, texture);
+                if streamline && !over.is_empty() && crate::hudless::wanted() {
+                    plane_hudless = crate::hudless::copy_plane(list, texture);
+                }
             }
             if drawn {
                 to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -12543,7 +12547,7 @@ impl Host {
                 let _zone = larp_tracy::zone!("swap chain Present");
                 let called = std::time::Instant::now();
                 if streamline {
-                    let hudless = crate::hudless::presented(&shown.texture);
+                    let hudless = plane_hudless.or_else(|| crate::hudless::presented(&shown.texture));
                     crate::slfg::before_present(crate::reflex::presenting(), [width, height], hudless);
                 }
                 presented(p.swap_chain.Present(0, present_flags()));
